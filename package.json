@@ -1,0 +1,36 @@
+{
+  "name": "madda-track",
+  "version": "1.0.0",
+  "description": "Production-grade Solana smart transaction infrastructure with Jito bundles, lifecycle tracking, and AI-assisted decision making",
+  "type": "module",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc",
+    "start": "node --loader ts-node/esm src/index.ts run",
+    "monitor": "node --loader ts-node/esm src/index.ts monitor",
+    "submit": "node --loader ts-node/esm src/index.ts submit",
+    "dev": "tsx src/index.ts run",
+    "dev:monitor": "tsx src/index.ts monitor",
+    "dev:submit": "tsx src/index.ts submit",
+    "dashboard": "tsx dashboard/serve.ts"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.104.1",
+    "@solana/web3.js": "^1.98.0",
+    "@triton-one/yellowstone-grpc": "^5.0.8",
+    "better-sqlite3": "^12.10.0",
+    "bs58": "^6.0.0",
+    "dotenv": "^16.4.7",
+    "winston": "^3.17.0",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.13",
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

@@ -1,0 +1,20 @@
+🔄 RETRY AS-IS
+    → RPC_TIMEOUT (verify landing first)
+    → ACCOUNT_IN_USE
+
+🔧 RETRY AFTER MUTATION
+    → BLOCKHASH EXPIRED: rebuild with fresh blockhash
+    → TIP TOO LOW: rebuild with higher tip
+    → COMPUTE EXCEEDED: rebuild with higher CU budget
+    → BLOCKHEIGHT EXCEEDED
+
+⏳ RETRY AFTER WAIT
+     → LEADER WINDOW MISSED: wait for next Jito window
+    → BUNDLE DROPPED
+    → BUNDLE OUTBID: someone tipped higher
+    → BUNDLE NOT FORWARDED: relay issue
+
+❌ ABORT
+    → SIMULATION FAILED
+    → DUPLICATE SIGNATURE
+    → PROGRAM ERROR

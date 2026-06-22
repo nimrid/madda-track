@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MADDA-TRACK — Lifecycle Monitor</title>
+  <meta name="description" content="Real-time Solana transaction lifecycle dashboard with AI agent reasoning visualization">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+  <!-- Header -->
+  <header class="header">
+    <div class="header-left">
+      <div>
+        <div class="logo">MADDA-TRACK</div>
+        <div class="logo-sub">Solana TX Stack — Lifecycle Monitor</div>
+      </div>
+    </div>
+    <div class="header-right">
+      <div class="clock" id="clock"></div>
+      <div class="status-dot" id="statusDot" title="Data connection"></div>
+      <button class="refresh-btn" id="refreshBtn" onclick="toggleAutoRefresh()">
+        <span id="refreshIcon">⟳</span>
+        <span id="refreshLabel">AUTO 30s</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Stats Bar -->
+  <div class="stats-bar" id="statsBar">
+    <div class="stat-card">
+      <span class="stat-label">Total Bundles</span>
+      <span class="stat-value cyan" id="statTotal">—</span>
+      <span class="stat-sub" id="statTotalSub"></span>
+    </div>
+    <div class="stat-card">
+      <span class="stat-label">Confirmed</span>
+      <span class="stat-value green" id="statConfirmed">—</span>
+      <span class="stat-sub" id="statLandingRate"></span>
+    </div>
+    <div class="stat-card">
+      <span class="stat-label">Failed</span>
+      <span class="stat-value red" id="statFailed">—</span>
+      <span class="stat-sub" id="statFailedSub"></span>
+    </div>
+    <div class="stat-card">
+      <span class="stat-label">Avg Tip</span>
+      <span class="stat-value yellow" id="statAvgTip">—</span>
+      <span class="stat-sub">lamports</span>
+    </div>
+    <div class="stat-card">
+      <span class="stat-label">Avg Latency</span>
+      <span class="stat-value" id="statAvgLatency">—</span>
+      <span class="stat-sub">submitted → confirmed</span>
+    </div>
+    <div class="stat-card">
+      <span class="stat-label">Faults Injected</span>
+      <span class="stat-value purple" id="statFaults">—</span>
+      <span class="stat-sub" id="statFaultsSub"></span>
+    </div>
+    <div class="stat-card">
+      <span class="stat-label">Network Skip Rate</span>
+      <span class="stat-value" id="statSkipRate">—</span>
+      <span class="stat-sub">estimated</span>
+    </div>
+    <div class="stat-card">
+      <span class="stat-label">Latency Range</span>
+      <span class="stat-value" id="statLatencyRange">—</span>
+      <span class="stat-sub">min — max (ms)</span>
+    </div>
+  </div>
+
+  <!-- Main Grid -->
+  <div class="main">
+    <!-- Timeline -->
+    <div class="panel timeline-container">
+      <div class="panel-header">
+        <span class="panel-title">Bundle Lifecycle Timeline</span>
+        <span class="panel-badge" id="timelineCount">0 bundles</span>
+      </div>
+      <div class="timeline-body" id="timelineBody">
+        <div class="loading">
+          <div class="loading-spinner"></div>
+          <div class="loading-text">Loading lifecycle data...</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- AI Reasoning Panel -->
+    <div class="panel ai-panel">
+      <div class="panel-header">
+        <span class="panel-title">AI Agent Reasoning</span>
+        <span class="panel-badge badge-ai" id="aiCount">—</span>
+      </div>
+      <div class="ai-body" id="aiBody">
+        <div class="ai-empty">
+          <div class="ai-empty-icon">🤖</div>
+          <div>Click a bundle to inspect<br>AI agent decisions</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tip Market Chart -->
+    <div class="panel chart-panel">
+      <div class="panel-header">
+        <span class="panel-title">Tip Market</span>
+        <span class="panel-badge" id="chartRange">last 10</span>
+      </div>
+      <div class="chart-body" id="chartBody">
+        <svg class="chart-svg" id="tipChart"></svg>
+      </div>
+    </div>
+  </div>
+
+  <!-- Latency Table -->
+  <div class="latency-section">
+    <div class="panel-header">
+      <span class="panel-title">Latency Breakdown</span>
+      <span class="panel-badge" id="tableCount">0 rows</span>
+    </div>
+    <div class="latency-body">
+      <table class="data-table" id="latencyTable">
+        <thead>
+          <tr>
+            <th>Bundle ID</th>
+            <th>Signature</th>
+            <th>Slot</th>
+            <th>S → P (ms)</th>
+            <th>P → C (ms)</th>
+            <th>C → F (ms)</th>
+            <th>Total (ms)</th>
+            <th>Tip (lamp)</th>
+            <th>Status</th>
+            <th>Retries</th>
+          </tr>
+        </thead>
+        <tbody id="latencyTbody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Footer -->
+  <div class="footer">
+    <span>MADDA-TRACK v1.0 — Solana Smart Transaction Stack</span>
+    <span id="lastUpdate">Last update: never</span>
+  </div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
