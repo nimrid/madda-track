@@ -38,7 +38,13 @@ const MAX_BACKOFF_MS = 30_000;
 const BACKOFF_MULTIPLIER = 2;
 
 /** gRPC keepalive interval (ms). */
-const GRPC_KEEPALIVE_MS = 15_000;
+const GRPC_KEEPALIVE_MS = 10_000;
+
+/** gRPC connect timeout (ms). */
+const GRPC_CONNECT_TIMEOUT_MS = 10_000;
+
+/** Maximum gRPC message size (64 MB). */
+const GRPC_MAX_MESSAGE_SIZE = 64 * 1024 * 1024;
 
 // ---------------------------------------------------------------------------
 // SlotMonitor
@@ -204,36 +210,61 @@ export class SlotMonitor extends EventEmitter {
    * Connect to Yellowstone gRPC and subscribe to slot updates.
    */
   private async startGrpcStream(): Promise<void> {
-    const endpoint = this.config.yellowstoneGrpcEndpoint!;
+    let endpoint = this.config.yellowstoneGrpcEndpoint!;
     const token = this.config.yellowstoneGrpcToken || undefined;
+
+    // Normalize endpoint: strip trailing slashes
+    endpoint = endpoint.replace(/\/+$/, '');
 
     this.logger.info(`Connecting to Yellowstone gRPC: ${endpoint}`);
 
     // Create the client — handle CJS/ESM interop
     const ClientClass = (YellowstoneGrpc as any).default || YellowstoneGrpc;
     this.grpcClient = new ClientClass(endpoint, token, {
-      'grpc.keepalive_time_ms': GRPC_KEEPALIVE_MS,
+      // v5 SDK uses camelCase channel options
+      grpcHttp2KeepAliveInterval: GRPC_KEEPALIVE_MS,
+      grpcKeepAliveTimeout: GRPC_KEEPALIVE_MS,
+      grpcKeepAliveWhileIdle: true,
+      grpcConnectTimeout: GRPC_CONNECT_TIMEOUT_MS,
+      grpcMaxDecodingMessageSize: GRPC_MAX_MESSAGE_SIZE,
+      grpcTcpNodelay: true,
     });
 
+    // Connect the client first
+    this.logger.debug('Calling gRPC connect()...');
+    try {
+      await this.grpcClient.connect();
+    } catch (err) {
+      const msg = (err as Error).message || String(err);
+      this.logger.error(`gRPC connect() failed: ${msg}`);
+      throw new Error(`gRPC connect failed: ${msg}`);
+    }
+    this.logger.debug('gRPC connect() succeeded');
+
+    // Verify connection with a ping
+    try {
+      const pong = await this.grpcClient.ping(1);
+      this.logger.info('gRPC connection verified via ping', { pong: JSON.stringify(pong) });
+    } catch (err) {
+      this.logger.warn(`gRPC ping failed (non-fatal): ${(err as Error).message}`);
+    }
+
     // Open a bidirectional subscribe stream
+    this.logger.debug('Opening gRPC subscribe stream...');
     const stream = await this.grpcClient.subscribe();
     this.grpcStream = stream;
 
-    // Build the subscription request for slots at all commitment levels
+    // Build the subscription request EXACTLY as required by Alchemy
     const request = {
-      slots: {
-        'slot-monitor': {
-          filterByCommitment: false, // Get all commitment level updates
-        },
-      },
+      slots: { slots: {} },
+      commitment: 1,
       accounts: {},
       transactions: {},
       blocks: {},
       blocksMeta: {},
       entry: {},
-      commitment: 0, // PROCESSED (enum value 0)
-      accountsDataSlice: [],
-      ping: { id: 1 },
+      transactionsStatus: {},
+      accountsDataSlice: []
     };
 
     // Send subscription request
@@ -253,6 +284,24 @@ export class SlotMonitor extends EventEmitter {
     // Handle incoming data
     stream.on('data', (update: any) => {
       try {
+        if (update.ping) {
+          // Reply to server pings to keep connection alive (must include empty objects to prevent v5 encode crash)
+          stream.write({
+            slots: {},
+            accounts: {},
+            transactions: {},
+            transactionsStatus: {},
+            blocks: {},
+            blocksMeta: {},
+            entry: {},
+            commitment: 1,
+            accountsDataSlice: [],
+            ping: { id: update.ping.id || 1 },
+          });
+        }
+        if (update.slot) {
+          this.logger.debug(`[gRPC] Received slot: ${update.slot.slot}`);
+        }
         this.handleGrpcUpdate(update);
       } catch (err) {
         this.logger.error(`Error handling gRPC update: ${(err as Error).message}`);

@@ -3,5 +3,6 @@ dist/
 .env
 logs/*.json
 logs/*.txt
+logs/*.db*
 *.log
 .DS_Store

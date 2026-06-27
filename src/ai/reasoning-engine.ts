@@ -30,12 +30,12 @@ export const AgentDecisionSchema = z.object({
   reasoning: z.string().min(1, 'Reasoning must not be empty'),
   modifications: z.object({
     refreshBlockhash: z.boolean(),
-    newTipAmount: z.number().optional(),
-    delayMs: z.number().optional(),
-    adjustComputeUnits: z.number().optional(),
-  }).optional(),
+    newTipAmount: z.number().nullish(),
+    delayMs: z.number().nullish(),
+    adjustComputeUnits: z.number().nullish(),
+  }).nullish(),
   confidence: z.number().min(0).max(1),
-  risk_factors: z.array(z.string()).optional(),
+  risk_factors: z.array(z.string()).nullish(),
 });
 
 export type AgentDecisionRaw = z.infer<typeof AgentDecisionSchema>;
@@ -113,19 +113,25 @@ Solana has three commitment stages:
 - If the error is INSUFFICIENT_FUNDS or COMPUTE_EXCEEDED, always abort
 
 ## Response Format
-You MUST respond with ONLY a JSON object matching this schema. No markdown, no explanation outside JSON:
+Respond with ONLY a raw JSON object. Do NOT wrap in markdown code fences.
 {
   "action": "retry" | "retry_modified" | "abort" | "wait",
   "reasoning": "<detailed step-by-step reasoning explaining WHY you chose this action>",
   "modifications": {
-    "refreshBlockhash": <boolean>,
-    "newTipAmount": <number | undefined>,
-    "delayMs": <number | undefined>,
-    "adjustComputeUnits": <number | undefined>
+    "refreshBlockhash": true or false,
+    "newTipAmount": <number or omit this field entirely>,
+    "delayMs": <number or omit this field entirely>,
+    "adjustComputeUnits": <number or omit this field entirely>
   },
-  "confidence": <number between 0 and 1>,
+  "confidence": <number between 0.0 and 1.0>,
   "risk_factors": ["<factor1>", "<factor2>"]
 }
+
+CRITICAL RULES FOR JSON OUTPUT:
+- Do NOT use null for any field. Either provide a number or OMIT the field entirely.
+- Do NOT wrap in \`\`\`json code fences. Output raw JSON only.
+- modifications.refreshBlockhash is REQUIRED (boolean).
+- modifications.newTipAmount, delayMs, adjustComputeUnits are OPTIONAL — only include them if you are recommending a change.
 
 Guidelines:
 - Always explain WHY you chose the action, not just WHAT.
@@ -133,7 +139,8 @@ Guidelines:
 - Confidence should reflect how certain you are the action will succeed.
 - Consider the number of previous retries — repeated failures lower confidence.
 - Consider network conditions (skip rate, fee levels) in your reasoning.
-- Include risk_factors listing what could go wrong.`;
+- Include risk_factors listing what could go wrong.
+- For BLOCKHASH_EXPIRED: always refreshBlockhash=true and increase tip by at least 50%.`;
 
 /**
  * System prompt for tip optimisation.
@@ -329,15 +336,41 @@ Recommend the optimal tip amount. Respond with JSON only.`;
    */
   private sanitizeModelResponse(raw: string): string {
     let cleaned = raw.trim();
-    // Strip code fences
+    // Strip code fences (may appear despite instructions)
     cleaned = cleaned
-      .replace(/^```(?:json)?\s*\n?/, '')
-      .replace(/\n?```\s*$/, '');
+      .replace(/^```(?:json)?\s*\n?/m, '')
+      .replace(/\n?```\s*$/m, '');
+    // If response has text before the JSON, extract just the JSON
+    const jsonStart = cleaned.indexOf('{');
+    const jsonEnd = cleaned.lastIndexOf('}');
+    if (jsonStart > 0 && jsonEnd > jsonStart) {
+      cleaned = cleaned.slice(jsonStart, jsonEnd + 1);
+    }
     // Replace JS `undefined` with JSON `null`
     cleaned = cleaned.replace(/:\s*undefined/g, ': null');
     // Remove trailing commas (e.g. `{"a": 1,}` → `{"a": 1}`)
     cleaned = cleaned.replace(/,\s*([}\]])/g, '$1');
     return cleaned.trim();
+  }
+
+  /**
+   * Normalize a parsed JSON object before Zod validation.
+   * Converts null numeric fields to undefined (which Zod .nullish() also accepts,
+   * but this ensures maximum compatibility).
+   */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private normalizeDecisionObject(parsed: any): any {
+    if (parsed.modifications && typeof parsed.modifications === 'object') {
+      for (const key of ['newTipAmount', 'delayMs', 'adjustComputeUnits']) {
+        if (parsed.modifications[key] === null) {
+          delete parsed.modifications[key];
+        }
+      }
+    }
+    if (parsed.risk_factors === null) {
+      delete parsed.risk_factors;
+    }
+    return parsed;
   }
 
   /**
@@ -350,13 +383,16 @@ Recommend the optimal tip amount. Respond with JSON only.`;
 
       const parsed = JSON.parse(cleaned);
 
+      // Normalize null → undefined for optional numeric fields
+      const normalized = this.normalizeDecisionObject(parsed);
+
       // Validate with Zod
-      const validated = AgentDecisionSchema.parse(parsed);
+      const validated = AgentDecisionSchema.parse(normalized);
 
       const decision: AgentDecision = {
         action: validated.action,
         reasoning: validated.reasoning,
-        modifications: validated.modifications,
+        modifications: validated.modifications as AgentDecision['modifications'],
         confidence: validated.confidence,
         timestamp: new Date().toISOString(),
         model: 'claude-sonnet-4-20250514', // Will be overwritten by AIAgent

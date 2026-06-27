@@ -321,12 +321,10 @@ export class AIAgent {
         // Track token usage including cache metrics
         if (response.usage) {
           const usage = response.usage;
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const usageAny = usage as any;
           this.tokenUsage.inputTokens += usage.input_tokens ?? 0;
           this.tokenUsage.outputTokens += usage.output_tokens ?? 0;
-          this.tokenUsage.cacheCreationInputTokens += usageAny.cache_creation_input_tokens ?? 0;
-          this.tokenUsage.cacheReadInputTokens += usageAny.cache_read_input_tokens ?? 0;
+          this.tokenUsage.cacheCreationInputTokens += usage.cache_creation_input_tokens ?? 0;
+          this.tokenUsage.cacheReadInputTokens += usage.cache_read_input_tokens ?? 0;
           this.tokenUsage.totalTokens +=
             (usage.input_tokens ?? 0) + (usage.output_tokens ?? 0);
         }
@@ -340,12 +338,10 @@ export class AIAgent {
 
         const content = textBlock.text;
 
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const usageLog = response.usage as any;
         this.logger.debug('Anthropic response received', {
           inputTokens: response.usage.input_tokens,
           outputTokens: response.usage.output_tokens,
-          cacheRead: usageLog?.cache_read_input_tokens ?? 0,
+          cacheRead: response.usage.cache_read_input_tokens ?? 0,
           responseLength: content.length,
           attempt,
         });

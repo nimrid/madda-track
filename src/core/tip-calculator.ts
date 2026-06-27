@@ -27,11 +27,22 @@ import type { SlotMonitor } from './slot-monitor.js';
 /** Maximum number of fee data points kept in the rolling window. */
 const FEE_WINDOW_SIZE = 50;
 
-/** Minimum tip amounts (in lamports) per urgency level. */
-const MIN_TIP: Record<'low' | 'medium' | 'high', number> = {
+/** Minimum tip amounts (in lamports) per urgency level — DEVNET. */
+const MIN_TIP_DEVNET: Record<'low' | 'medium' | 'high', number> = {
   low: 5_000,
   medium: 10_000,
   high: 25_000,
+};
+
+/**
+ * Minimum tip amounts (in lamports) per urgency level — MAINNET.
+ * Mainnet Jito validators require higher tips to include bundles.
+ * These values are competitive enough to land simple memo bundles.
+ */
+const MIN_TIP_MAINNET: Record<'low' | 'medium' | 'high', number> = {
+  low: 25_000,
+  medium: 50_000,
+  high: 100_000,
 };
 
 /** Target percentile per urgency level. */
@@ -79,6 +90,7 @@ export class TipCalculator {
   // ---- dependencies -------------------------------------------------------
   private readonly connection: Connection;
   private readonly slotMonitor: SlotMonitor;
+  private readonly network: 'devnet' | 'mainnet-beta';
   private readonly logger: winston.Logger;
 
   // ---- state --------------------------------------------------------------
@@ -102,9 +114,10 @@ export class TipCalculator {
    * @param slotMonitor - A running {@link SlotMonitor} used for network
    *                      condition queries (skip rate, priority fees).
    */
-  constructor(connection: Connection, slotMonitor: SlotMonitor) {
+  constructor(connection: Connection, slotMonitor: SlotMonitor, network: 'devnet' | 'mainnet-beta' = 'devnet') {
     this.connection = connection;
     this.slotMonitor = slotMonitor;
+    this.network = network;
 
     this.logger = winston.createLogger({
       level: 'info',
@@ -116,6 +129,13 @@ export class TipCalculator {
         }),
       ),
       transports: [new winston.transports.Console()],
+    });
+
+    const tipTable = this.network === 'mainnet-beta' ? MIN_TIP_MAINNET : MIN_TIP_DEVNET;
+    this.logger.info(`TipCalculator initialised for ${this.network}`, {
+      minLow: tipTable.low,
+      minMedium: tipTable.medium,
+      minHigh: tipTable.high,
     });
   }
 
@@ -148,11 +168,12 @@ export class TipCalculator {
       `Base tip from ${pctLabel} of recent fees: ${baseTip} lamports`,
     );
 
-    // ----- 2. Enforce minimum ----------------------------------------------
-    let tip = Math.max(baseTip, MIN_TIP[urgency]);
-    if (baseTip < MIN_TIP[urgency]) {
+    // ----- 2. Enforce minimum (network-aware) ------------------------------
+    const minTips = this.network === 'mainnet-beta' ? MIN_TIP_MAINNET : MIN_TIP_DEVNET;
+    let tip = Math.max(baseTip, minTips[urgency]);
+    if (baseTip < minTips[urgency]) {
       reasons.push(
-        `Applied minimum floor of ${MIN_TIP[urgency]} lamports for '${urgency}' urgency`,
+        `Applied ${this.network} minimum floor of ${minTips[urgency]} lamports for '${urgency}' urgency`,
       );
     }
 
@@ -177,11 +198,11 @@ export class TipCalculator {
       );
     }
 
-    // ----- 5. Enforce hard cap (protect against runaway escalation) --------
-    const MAX_TIP = 100_000; // 0.0001 SOL — hard ceiling
+    // ----- 5. Enforce hard cap (network-aware) -----------------------------
+    const MAX_TIP = this.network === 'mainnet-beta' ? 500_000 : 100_000;
     if (tip > MAX_TIP) {
       reasons.push(
-        `Hard cap applied: ${tip} → ${MAX_TIP} lamports (0.0001 SOL max)`,
+        `Hard cap applied: ${tip} → ${MAX_TIP} lamports (${this.network} max)`,
       );
       tip = MAX_TIP;
     }

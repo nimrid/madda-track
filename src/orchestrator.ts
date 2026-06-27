@@ -142,7 +142,7 @@ export class Orchestrator {
     // Initialize core components
     this.slotMonitor = new SlotMonitor(this.connection, this.config);
     this.leaderScheduler = new LeaderScheduler(this.connection, this.slotMonitor);
-    this.tipCalculator = new TipCalculator(this.connection, this.slotMonitor);
+    this.tipCalculator = new TipCalculator(this.connection, this.slotMonitor, this.config.solanaNetwork);
     this.bundleFactory = new BundleFactory(this.connection, this.wallet, this.config);
     this.bundleSubmitter = new BundleSubmitter(this.connection, this.config);
     this.lifecycleTracker = new LifecycleTracker(this.connection);
