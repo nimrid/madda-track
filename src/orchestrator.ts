@@ -66,11 +66,11 @@ export class Orchestrator {
 
   // State
   private isRunning = false;
-  private totalSubmissions = 12; // 10 normal + 2 fault-injected
+  private totalSubmissions = 15; // 8 normal + 7 fault-injected
   private successfulLandings = 0;
 
   /** Max tip cap visible to the user in safety prompts */
-  private static readonly MAX_TIP_SOL = 0.0001;
+  private static readonly MAX_TIP_SOL = 0.01;
 
   constructor(config: StackConfig) {
     this.config = config;
@@ -113,7 +113,7 @@ export class Orchestrator {
       logger.warn('╚═══════════════════════════════════════════════════╝');
       logger.warn(`  Wallet: ${this.wallet.publicKey.toBase58()}`);
       logger.warn(`  Balance: ${solBalance.toFixed(6)} SOL`);
-      logger.warn(`  Max tip per tx: ${Orchestrator.MAX_TIP_SOL} SOL (100,000 lamports)`);
+      logger.warn(`  Max tip per tx: ${Orchestrator.MAX_TIP_SOL} SOL (10,000,000 lamports)`);
       logger.warn(`  Jito endpoint: ${this.config.jitoBlockEngineUrl}`);
 
       if (solBalance < 0.001) {
@@ -348,7 +348,7 @@ export class Orchestrator {
 
     // Build the initial transaction/bundle
     const options = {
-      staleBlockhash: fault.inject && fault.faultType === 'stale_blockhash',
+      faultType: fault.inject ? fault.faultType : undefined,
     };
 
     // Track state across retries
@@ -496,14 +496,14 @@ export class Orchestrator {
             // Rebuild for the appropriate network
             if (isMainnet) {
               const rebuild = await this.bundleFactory.createJitoBundle(
-                newTip, index + 1, { staleBlockhash: false }
+                newTip, index + 1, {}
               );
               currentBundle = rebuild.bundle;
               currentSubmission = rebuild.submission;
               currentTransaction = undefined;
             } else {
               const rebuild = await this.bundleFactory.createSubmission(
-                newTip, index + 1, { staleBlockhash: false }
+                newTip, index + 1, {}
               );
               currentTransaction = rebuild.transaction;
               currentSubmission = rebuild.submission;
@@ -557,14 +557,14 @@ export class Orchestrator {
             const newTip = decision.modifications?.newTipAmount || tipAmount;
             if (isMainnet) {
               const rebuild = await this.bundleFactory.createJitoBundle(
-                newTip, index + 1, { staleBlockhash: false }
+                newTip, index + 1, {}
               );
               currentBundle = rebuild.bundle;
               currentSubmission = rebuild.submission;
               currentTransaction = undefined;
             } else {
               const rebuild = await this.bundleFactory.createSubmission(
-                newTip, index + 1, { staleBlockhash: false }
+                newTip, index + 1, {}
               );
               currentTransaction = rebuild.transaction;
               currentSubmission = rebuild.submission;

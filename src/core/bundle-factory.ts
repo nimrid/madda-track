@@ -50,10 +50,10 @@ const DEFAULT_CU_LIMIT = 200_000;
 
 /**
  * Hard tip cap in lamports. No single submission will ever tip more than this.
- * 100,000 lamports = 0.0001 SOL ≈ $0.015 at $150/SOL.
+ * 10,000,000 lamports = 0.01 SOL.
  * This protects against runaway AI tip escalation.
  */
-const MAX_TIP_LAMPORTS = 100_000;
+const MAX_TIP_LAMPORTS = 10_000_000;
 
 // ---------------------------------------------------------------------------
 // Logger
@@ -120,21 +120,27 @@ export class BundleFactory {
   async createSubmission(
     tipAmount: number,
     submissionNumber: number,
-    options: { staleBlockhash?: boolean } = {},
+    options: { faultType?: string } = {},
   ): Promise<{ transaction: VersionedTransaction; submission: BundleSubmission }> {
     // Enforce tip cap
     const cappedTip = this.enforceTipCap(tipAmount);
-    const stale = options.staleBlockhash ?? false;
+    const faultType = options.faultType;
 
     logger.info(`Creating devnet submission #${submissionNumber}`, {
       tipAmount: cappedTip,
-      staleBlockhash: stale,
+      faultType,
     });
 
     // 1. Obtain blockhash
-    const { blockhash, lastValidBlockHeight } = stale
-      ? await this.getStaleBlockhash()
-      : await this.getFreshBlockhash();
+    let { blockhash, lastValidBlockHeight } = await this.getFreshBlockhash();
+    if (faultType === 'stale_blockhash') {
+      const stale = await this.getStaleBlockhash();
+      blockhash = stale.blockhash;
+      lastValidBlockHeight = stale.lastValidBlockHeight;
+    } else if (faultType === 'blockhash_not_found') {
+      blockhash = '11111111111111111111111111111111'; // Fake blockhash
+      lastValidBlockHeight = 0;
+    }
 
     // 2. Determine current slot
     const currentSlot = await this.connection.getSlot('confirmed');
@@ -144,6 +150,7 @@ export class BundleFactory {
       cappedTip,
       submissionNumber,
       currentSlot,
+      faultType
     );
 
     // 4. Compile into versioned transaction
@@ -170,15 +177,15 @@ export class BundleFactory {
       tipAccount,
       submissionSlot: currentSlot,
       submittedAt: new Date().toISOString(),
-      faultInjected: stale,
-      faultType: stale ? 'stale_blockhash' : undefined,
+      faultInjected: !!faultType,
+      faultType: faultType as any,
     };
 
     logger.info(`Devnet submission #${submissionNumber} built`, {
       signature,
       blockhash: blockhash.slice(0, 12) + '…',
       lastValidBlockHeight,
-      stale,
+      faultType,
     });
 
     return { transaction, submission };
@@ -203,35 +210,44 @@ export class BundleFactory {
   async createJitoBundle(
     tipAmount: number,
     submissionNumber: number,
-    options: { staleBlockhash?: boolean } = {},
+    options: { faultType?: string } = {},
   ): Promise<{ bundle: VersionedTransaction[]; submission: BundleSubmission }> {
     // Enforce hard tip cap
     const cappedTip = this.enforceTipCap(tipAmount);
-    const stale = options.staleBlockhash ?? false;
+    const faultType = options.faultType;
 
     logger.info(`Creating mainnet Jito bundle #${submissionNumber}`, {
       tipAmount: cappedTip,
       originalTip: tipAmount,
       capped: tipAmount !== cappedTip,
-      staleBlockhash: stale,
+      faultType,
     });
 
     // 1. Obtain blockhash (shared across both transactions)
-    const { blockhash, lastValidBlockHeight } = stale
-      ? await this.getStaleBlockhash()
-      : await this.getFreshBlockhash();
+    let { blockhash, lastValidBlockHeight } = await this.getFreshBlockhash();
+    if (faultType === 'stale_blockhash') {
+      const stale = await this.getStaleBlockhash();
+      blockhash = stale.blockhash;
+      lastValidBlockHeight = stale.lastValidBlockHeight;
+    } else if (faultType === 'blockhash_not_found') {
+      blockhash = '11111111111111111111111111111111'; // Fake blockhash
+      lastValidBlockHeight = 0;
+    }
 
     // 2. Current slot
     const currentSlot = await this.connection.getSlot('confirmed');
 
     // 3. Pick a tip account
-    const tipAccount = this.pickTipAccount();
+    const tipAccount = faultType === 'invalid_tip_account' 
+      ? Keypair.generate().publicKey.toBase58() // Random invalid account
+      : this.pickTipAccount();
     const tipAccountPubkey = new PublicKey(tipAccount);
 
     // 4. Build PAYLOAD transaction (self-transfer + memo)
     const payloadInstructions = this.buildMainnetPayloadInstructions(
       submissionNumber,
       currentSlot,
+      faultType
     );
     const payloadMessage = new TransactionMessage({
       payerKey: this.wallet.publicKey,
@@ -259,30 +275,35 @@ export class BundleFactory {
     const payloadSig = bs58.encode(payloadTx.signatures[0]);
     const tipSig = bs58.encode(tipTx.signatures[0]);
     const bundleId = `jito-${Date.now()}-${submissionNumber}`;
+    
+    const isMissingTipTx = faultType === 'missing_tip_tx';
 
     const submission: BundleSubmission = {
       bundleId,
-      signatures: [payloadSig, tipSig],
+      signatures: isMissingTipTx ? [payloadSig] : [payloadSig, tipSig],
       blockhash,
       lastValidBlockHeight,
       tipAmountLamports: cappedTip,
       tipAccount,
       submissionSlot: currentSlot,
       submittedAt: new Date().toISOString(),
-      faultInjected: stale,
-      faultType: stale ? 'stale_blockhash' : undefined,
+      faultInjected: !!faultType,
+      faultType: faultType as any,
     };
 
     logger.info(`Jito bundle #${submissionNumber} built`, {
       payloadSig: payloadSig.slice(0, 16) + '…',
-      tipSig: tipSig.slice(0, 16) + '…',
+      tipSig: isMissingTipTx ? 'omitted (fault injection)' : tipSig.slice(0, 16) + '…',
       tipAccount: tipAccount.slice(0, 12) + '…',
       tipAmount: cappedTip,
       blockhash: blockhash.slice(0, 12) + '…',
     });
 
     // Bundle order matters: payload first, tip second
-    return { bundle: [payloadTx, tipTx], submission };
+    return { 
+      bundle: isMissingTipTx ? [payloadTx] : [payloadTx, tipTx], 
+      submission 
+    };
   }
 
   // -------------------------------------------------------------------------
@@ -302,6 +323,7 @@ export class BundleFactory {
     tipAmount: number,
     submissionNumber: number,
     currentSlot: number,
+    faultType?: string,
   ): TransactionInstruction[] {
     const microLamportsPerCU = Math.ceil((tipAmount * 1_000_000) / DEFAULT_CU_LIMIT);
 
@@ -309,8 +331,9 @@ export class BundleFactory {
       microLamports: microLamportsPerCU,
     });
 
+    const cuLimit = faultType === 'low_compute_limit' ? 50 : DEFAULT_CU_LIMIT;
     const setLimit = ComputeBudgetProgram.setComputeUnitLimit({
-      units: DEFAULT_CU_LIMIT,
+      units: cuLimit,
     });
 
     const selfTransfer = SystemProgram.transfer({
@@ -326,33 +349,36 @@ export class BundleFactory {
       data: Buffer.from(memoText, 'utf-8'),
     });
 
-    return [setPrice, setLimit, selfTransfer, memoInstruction];
+    const instructions = [setPrice, setLimit, selfTransfer, memoInstruction];
+
+    if (faultType === 'account_lock_conflict') {
+      // Intentionally try to write-lock an executable program (e.g. Memo Program)
+      // This will fail simulation before reaching the network, but simulates a hard lock/privilege fault.
+      instructions.push(new TransactionInstruction({
+        keys: [{ pubkey: MEMO_PROGRAM_ID, isSigner: false, isWritable: true }],
+        programId: MEMO_PROGRAM_ID,
+        data: Buffer.from('lock conflict', 'utf-8'),
+      }));
+    }
+
+    return instructions;
   }
 
-  /**
-   * Build the payload instructions for a **mainnet** Jito bundle.
-   *
-   * This is the "real work" transaction — in our case a self-transfer + memo
-   * (same as devnet but tagged as mainnet). In a real product this would be
-   * a swap, NFT mint, etc.
-   *
-   * No priority fee is set on the payload because the Jito tip in the
-   * separate tip transaction handles block inclusion incentive.
-   */
   private buildMainnetPayloadInstructions(
     submissionNumber: number,
     currentSlot: number,
+    faultType?: string,
   ): TransactionInstruction[] {
-    // Minimal compute budget (payload is simple)
+    const cuLimit = faultType === 'low_compute_limit' ? 50 : DEFAULT_CU_LIMIT;
     const setLimit = ComputeBudgetProgram.setComputeUnitLimit({
-      units: DEFAULT_CU_LIMIT,
+      units: cuLimit,
     });
 
-    // Self-transfer as our placeholder payload
+    // Self-transfer as our placeholder payload (1 lamport to avoid spam filters)
     const selfTransfer = SystemProgram.transfer({
       fromPubkey: this.wallet.publicKey,
       toPubkey: this.wallet.publicKey,
-      lamports: 0,
+      lamports: 1,
     });
 
     // Memo for explorer visibility
@@ -363,7 +389,17 @@ export class BundleFactory {
       data: Buffer.from(memoText, 'utf-8'),
     });
 
-    return [setLimit, selfTransfer, memoInstruction];
+    const instructions = [setLimit, selfTransfer, memoInstruction];
+
+    if (faultType === 'account_lock_conflict') {
+      instructions.push(new TransactionInstruction({
+        keys: [{ pubkey: MEMO_PROGRAM_ID, isSigner: false, isWritable: true }],
+        programId: MEMO_PROGRAM_ID,
+        data: Buffer.from('lock conflict', 'utf-8'),
+      }));
+    }
+
+    return instructions;
   }
 
   /**
@@ -378,31 +414,17 @@ export class BundleFactory {
    * @param submissionNumber - For logging / memo purposes.
    */
   private buildTipInstructions(
-    tipAccountPubkey: PublicKey,
-    tipLamports: number,
+    tipAccount: PublicKey,
+    tipAmount: number,
     submissionNumber: number,
   ): TransactionInstruction[] {
-    // Minimal compute budget for the tip transaction
-    const setLimit = ComputeBudgetProgram.setComputeUnitLimit({
-      units: 50_000, // tip transfers are trivial
-    });
-
-    // The actual SOL transfer to the tip account
     const tipTransfer = SystemProgram.transfer({
       fromPubkey: this.wallet.publicKey,
-      toPubkey: tipAccountPubkey,
-      lamports: tipLamports,
+      toPubkey: tipAccount,
+      lamports: tipAmount,
     });
 
-    // Optional memo for our own tracking (some builders skip this)
-    const memoText = `MaddaTrack tip ${tipLamports}L #${submissionNumber}`;
-    const memoInstruction = new TransactionInstruction({
-      keys: [{ pubkey: this.wallet.publicKey, isSigner: true, isWritable: true }],
-      programId: MEMO_PROGRAM_ID,
-      data: Buffer.from(memoText, 'utf-8'),
-    });
-
-    return [setLimit, tipTransfer, memoInstruction];
+    return [tipTransfer];
   }
 
   // -------------------------------------------------------------------------

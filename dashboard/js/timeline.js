@@ -133,7 +133,9 @@ export function renderTimeline(entries, onSelect) {
     return;
   }
 
-  container.innerHTML = entries.map(buildEntryHtml).join('');
+  const mapped = entries.map((entry, idx) => ({ entry, idx }));
+  mapped.reverse();
+  container.innerHTML = mapped.map(item => buildEntryHtml(item.entry, item.idx)).join('');
 
   // Attach click handlers via delegation
   container.addEventListener('click', (e) => {

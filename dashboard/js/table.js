@@ -39,6 +39,8 @@ function buildRowHtml(entry) {
 
   const rowStyle = isAnomaly ? ' style="background: rgba(255, 170, 0, 0.05);"' : '';
 
+  const faultLabel = entry.faultInjected ? `<span class="badge badge-fault" style="font-size: 0.75rem; padding: 2px 6px;">⚡ ${entry.faultType}</span>` : '<span style="color: var(--text-muted);">—</span>';
+
   return `<tr${rowStyle}>
     <td style="color: var(--text-primary); font-weight: 500;">${truncate(entry.bundleId, 18)}</td>
     <td><a href="https://solscan.io/tx/${entry.transactionSignature}" target="_blank" rel="noopener"
@@ -49,6 +51,7 @@ function buildRowHtml(entry) {
     <td>${formatOrDash(c2f)}</td>
     <td class="${isAnomaly ? 'anomaly' : ''}" style="font-weight: 600;">${formatOrDash(total)}</td>
     <td style="color: var(--yellow);">${formatNumber(entry.tipAmountLamports)}</td>
+    <td>${faultLabel}</td>
     <td class="${statusClass}">${statusLabel}</td>
     <td>${entry.retryCount > 0 ? `<span style="color: var(--yellow);">${entry.retryCount}</span>` : '0'}</td>
   </tr>`;

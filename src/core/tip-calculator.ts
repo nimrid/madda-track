@@ -40,9 +40,9 @@ const MIN_TIP_DEVNET: Record<'low' | 'medium' | 'high', number> = {
  * These values are competitive enough to land simple memo bundles.
  */
 const MIN_TIP_MAINNET: Record<'low' | 'medium' | 'high', number> = {
-  low: 25_000,
-  medium: 50_000,
-  high: 100_000,
+  low: 2_000_000,
+  medium: 2_500_000,
+  high: 3_000_000,
 };
 
 /** Target percentile per urgency level. */
@@ -199,7 +199,7 @@ export class TipCalculator {
     }
 
     // ----- 5. Enforce hard cap (network-aware) -----------------------------
-    const MAX_TIP = this.network === 'mainnet-beta' ? 500_000 : 100_000;
+    const MAX_TIP = this.network === 'mainnet-beta' ? 10_000_000 : 100_000;
     if (tip > MAX_TIP) {
       reasons.push(
         `Hard cap applied: ${tip} → ${MAX_TIP} lamports (${this.network} max)`,

@@ -43,7 +43,7 @@ The stack operates as a pipeline. Raw network telemetry flows in from Yellowston
 ```mermaid
 graph TB
     subgraph External["External Infrastructure"]
-        GRPC["Yellowstone gRPC<br/>fra.grpc.solinfra.dev:443"]
+        GRPC["Yellowstone gRPC<br/>solana-mainnet.g.alchemy.com"]
         RPC["Solana RPC<br/>JSON-RPC Endpoint"]
         JITO["Jito Block Engine<br/>mainnet.block-engine.jito.wtf"]
         ANT["Anthropic API<br/>Claude Sonnet 4"]
@@ -56,7 +56,7 @@ graph TB
 
     subgraph CoreStack["Core Transaction Pipeline"]
         TC["TipCalculator<br/>━━━━━━━━━━━<br/>• Percentile-based (p25/p50/p75)<br/>• Skip rate adjustment<br/>• Landing rate adjustment"]
-        BF["BundleFactory<br/>━━━━━━━━━━━<br/>• Versioned transactions (v0)<br/>• ComputeBudget + Memo<br/>• Jito 2-tx bundles (mainnet)<br/>• 100K lamport tip cap"]
+        BF["BundleFactory<br/>━━━━━━━━━━━<br/>• Versioned transactions (v0)<br/>• ComputeBudget + Memo<br/>• Jito 2-tx bundles (mainnet)<br/>• 10M lamport tip cap"]
         BS["BundleSubmitter<br/>━━━━━━━━━━━<br/>• sendRawTransaction (devnet)<br/>• Jito sendBundle (mainnet)<br/>• Retry with backoff (HTTP/RPC)<br/>• Bundle status polling"]
         LT["LifecycleTracker<br/>━━━━━━━━━━━<br/>• 500ms status polling<br/>• Stage progression events<br/>• 90s hard timeout"]
         FM["FailureManager<br/>━━━━━━━━━━━<br/>• Regex-based classification<br/>• Prioritized rule matching<br/>• 8 failure categories"]
@@ -65,7 +65,7 @@ graph TB
     subgraph AILayer["AI Reasoning Layer"]
         RE["ReasoningEngine<br/>━━━━━━━━━━━<br/>• Prompt construction<br/>• Zod schema validation<br/>• Safe default fallbacks"]
         AI["AIAgent<br/>━━━━━━━━━━━<br/>• Anthropic Claude Sonnet 4<br/>• Prompt caching (system)<br/>• Zod-validated decisions"]
-        FI["FaultInjector<br/>━━━━━━━━━━━<br/>• Stale blockhash injection<br/>• Low tip injection<br/>• Deterministic scheduling"]
+        FI["FaultInjector<br/>━━━━━━━━━━━<br/>• 7 failure modes<br/>• Deterministic scheduling<br/>• Mainnet-validated"]
     end
 
     subgraph Persistence["Persistence + Observability"]
@@ -175,7 +175,7 @@ The SlotMonitor is the foundational data source for the entire stack. It maintai
 
 **Primary Path — Yellowstone gRPC Streaming**
 
-When a Yellowstone gRPC endpoint is configured (e.g., `fra.grpc.solinfra.dev:443`), the monitor opens a bidirectional gRPC stream using `@triton-one/yellowstone-grpc`. The subscription request covers slot updates at all commitment levels:
+When a Yellowstone gRPC endpoint is configured (e.g., `solana-mainnet.g.alchemy.com`), the monitor opens a bidirectional gRPC stream using `@triton-one/yellowstone-grpc`. The subscription request covers slot updates at all commitment levels:
 
 ```
 commitment: 0 (PROCESSED)
@@ -276,7 +276,7 @@ The TipCalculator computes dynamic Jito tip amounts by combining on-chain fee da
 graph LR
     A["getRecentPrioritizationFees()"] --> B["Rolling Window<br/>(50 entries)"]
     B --> C["Percentile Selection<br/>p25 / p50 / p75"]
-    C --> D["Floor Enforcement<br/>low: 5K / med: 10K / high: 25K"]
+    C --> D["Floor Enforcement<br/>Mainnet: 2M–3M / Devnet: 5K–25K"]
     D --> E["Skip Rate Multiplier<br/>≥20%: ×1.5 / ≥10%: ×1.25 / ≥5%: ×1.1"]
     E --> F["Landing Rate Multiplier<br/><30%: ×2.0 / <50%: ×1.5 / <70%: ×1.2"]
     F --> G["Final Tip<br/>(lamports)"]
@@ -287,11 +287,13 @@ graph LR
 
 **Urgency Levels**
 
-| Urgency | Percentile | Minimum Floor |
-|---|---|---|
-| `low` | p25 | 5,000 lamports |
-| `medium` | p50 | 10,000 lamports |
-| `high` | p75 | 25,000 lamports |
+| Urgency | Percentile | Devnet Floor | Mainnet Floor |
+|---|---|---|---|
+| `low` | p25 | 5,000 lamports | 2,000,000 lamports |
+| `medium` | p50 | 10,000 lamports | 2,500,000 lamports |
+| `high` | p75 | 25,000 lamports | 3,000,000 lamports |
+
+The mainnet floors are significantly higher than devnet because Jito's relayer has an undocumented spam filter that silently drops low-value bundles (see [Jito Tip Filter Discovery](#jito-tip-filter-discovery) below). The hard cap is **10,000,000 lamports** (0.01 SOL) on mainnet and **100,000 lamports** on devnet.
 
 **Adjustment Multipliers**
 
@@ -332,9 +334,9 @@ Builds a four-instruction transaction:
 3. **`SystemProgram.transfer`** — self-transfer of 0 lamports (ensures the transaction has a real on-chain instruction)
 4. **Memo instruction** — writes `SmartTxStack submission #N at slot S` via Memo Program v2 for explorer visibility
 
-**Mainnet Mode** (stub)
+**Mainnet Mode**
 
-Would additionally construct a separate tip transaction transferring SOL to one of eight known Jito tip accounts, randomly selected per bundle:
+Constructs a separate tip transaction transferring SOL to one of eight known Jito tip accounts, randomly selected per bundle:
 
 ```
 96gYZGLnJYVFmbjzopPSU6QiEV5fGqZNyN9nmNhvrZU5
@@ -580,16 +582,31 @@ The FaultInjector deliberately creates failure scenarios for the AI agent to dem
 
 **Injection Strategy**
 
-Given N total submissions (default 12):
-- Submission **N−2** (index 10): `stale_blockhash` — BundleFactory uses `lastValidBlockHeight = 0`
-- Submission **N−1** (index 11): `low_tip` — tip forced to 1,000 lamports
+Given N total submissions (default 15), the FaultInjector activates when N ≥ 7 (the `MIN_SUBMISSIONS_FOR_FAULTS` threshold). The last 7 submissions are faulted:
 
-**Expected AI Agent Responses**
-
-| Fault | Expected Error | Expected AI Action |
+| Submission | Fault Type | What It Injects |
 |---|---|---|
-| `stale_blockhash` | `BLOCKHASH_EXPIRED` | `retry_modified` with `refreshBlockhash: true` |
-| `low_tip` | `TIMEOUT` → `FEE_TOO_LOW` | `retry_modified` with `newTipAmount` increased |
+| N−7 | `account_lock_conflict` | Simulates a transaction trying to write-lock a heavily contended account |
+| N−6 | `blockhash_not_found` | Submits a completely fabricated blockhash (`111...1`) |
+| N−5 | `invalid_tip_account` | Tips a random keypair instead of a whitelisted Jito account |
+| N−4 | `missing_tip_tx` | Omits the tip transaction from the bundle entirely |
+| N−3 | `low_compute_limit` | Sets ComputeUnitLimit to 50 CUs, causing simulation failure |
+| N−2 | `stale_blockhash` | Uses `lastValidBlockHeight = 0`, forcing immediate expiry |
+| N−1 | `low_tip` | Forces tip to 1,000 lamports |
+
+**Expected AI Agent Responses (Validated on Mainnet)**
+
+| Fault | Jito Response | Error Surfaced | Expected AI Action |
+|---|---|---|---|
+| `account_lock_conflict` | `200 OK` (silently dropped) | `BLOCKHASH_EXPIRED` | `retry_modified` with fresh blockhash |
+| `blockhash_not_found` | `200 OK` (silently dropped) | `BLOCKHASH_EXPIRED` | `retry_modified` with fresh blockhash |
+| `invalid_tip_account` | `HTTP 400` (rejected) | `UNKNOWN` (Jito error) | `abort` — fatal config error |
+| `missing_tip_tx` | `HTTP 400` (rejected) | `UNKNOWN` (Jito error) | `abort` — fatal config error |
+| `low_compute_limit` | `200 OK` (silently dropped) | `BLOCKHASH_EXPIRED` | `retry_modified` with fresh blockhash |
+| `stale_blockhash` | `200 OK` (silently dropped) | `BLOCKHASH_EXPIRED` | `retry_modified` with `refreshBlockhash: true` |
+| `low_tip` | `200 OK` (silently dropped) | `BLOCKHASH_EXPIRED` | `retry_modified` with `newTipAmount` increased |
+
+> **Key Discovery**: On mainnet, Jito's Block Engine does **not** return simulation errors to the caller. Bundles with compute budget overflows, account lock conflicts, or fabricated blockhashes are all accepted (`200 OK`) and then silently dropped internally. Only structural bundle errors (missing tip tx, invalid tip account) produce an immediate `HTTP 400`. This means that to the submitter, simulation failures are indistinguishable from being out-bid on the tip — both manifest as `BLOCKHASH_EXPIRED` after a ~60-second timeout.
 
 ---
 
@@ -1105,12 +1122,31 @@ Every AI decision is logged with:
 
 ### 7.5 Fault Injection Verification
 
-The FaultInjector ensures the agent handles at least **two** real failure scenarios:
+The FaultInjector ensures the agent handles **seven** real failure scenarios across two categories:
 
-1. **Stale Blockhash** → Agent must detect `BLOCKHASH_EXPIRED`, recommend blockhash refresh
-2. **Low Tip** → Agent must detect `TIMEOUT`/`FEE_TOO_LOW`, recommend tip increase
+**Recoverable Failures** (AI should retry with modifications):
+1. **Account Lock Conflict** → Agent must detect timeout, rebuild with fresh blockhash
+2. **Blockhash Not Found** → Agent must detect fabricated hash, retry with real blockhash
+3. **Low Compute Limit** → Agent must detect timeout, rebuild transaction
+4. **Stale Blockhash** → Agent must detect `BLOCKHASH_EXPIRED`, recommend blockhash refresh
+5. **Low Tip** → Agent must detect `BLOCKHASH_EXPIRED`, recommend tip increase
 
-These are not synthetic test cases — they are real transactions submitted to devnet that actually fail and must be recovered.
+**Fatal Failures** (AI should abort):
+6. **Invalid Tip Account** → Agent must recognize Jito HTTP 400 as non-retryable
+7. **Missing Tip Transaction** → Agent must recognize Jito HTTP 400 as non-retryable
+
+These are not synthetic test cases — they are real transactions submitted to the Solana network that actually fail and must be recovered (or correctly abandoned).
+
+### 7.6 Jito Tip Filter Discovery
+
+During mainnet fault injection testing (June 2026), we discovered that Jito's relayer applies an **undocumented minimum tip threshold** for non-MEV bundles. Bundles with tips below approximately **2,500,000 lamports** (~0.0025 SOL) are silently dropped from the relayer queue — the API returns `200 OK` but the bundle is never forwarded to validators.
+
+This was confirmed through isolated variable testing:
+- **Region-pinning alone** (NY endpoint + 50K tip): Failed
+- **High tip alone** (global endpoint + 5.5M tip): Succeeded
+- **Conclusion**: Tip magnitude, not geographic routing, is the decisive factor
+
+The stack's mainnet tip floors (2M–3M lamports) are calibrated to exceed this threshold.
 
 ---
 
@@ -1191,7 +1227,7 @@ madda-track/
 │
 ├── package.json                    # Dependencies: @solana/web3.js, @anthropic-ai/sdk, better-sqlite3, etc.
 ├── tsconfig.json                   # ES2022 target, NodeNext module resolution
-├── .env                            # Runtime configuration (mainnet-beta + Solinfra gRPC)
+├── .env                            # Runtime configuration (mainnet-beta + Alchemy gRPC)
 └── ARCHITECTURE.md                 # ← This document
 ```
 
@@ -1212,6 +1248,6 @@ madda-track/
 
 - **Node.js**: ≥ 20.0.0
 - **TypeScript**: ^5.7.0 (ES2022 target, NodeNext module resolution)
-- **Network**: Solana RPC endpoint (Alchemy) + Yellowstone gRPC (Solinfra) + Jito Block Engine
+- **Network**: Solana RPC endpoint (Alchemy) + Yellowstone gRPC (Alchemy) + Jito Block Engine
 - **API Keys**: Anthropic API key (for AI agent), wallet private key (base-58)
 - **Storage**: SQLite database auto-created at `logs/lifecycle.db`

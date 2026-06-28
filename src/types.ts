@@ -103,7 +103,7 @@ export interface BundleSubmission {
   /** Whether this submission used fault injection */
   faultInjected: boolean;
   /** Type of fault injected, if any */
-  faultType?: 'stale_blockhash' | 'low_tip';
+  faultType?: 'stale_blockhash' | 'low_tip' | 'invalid_tip_account' | 'low_compute_limit' | 'missing_tip_tx' | 'account_lock_conflict' | 'blockhash_not_found';
 }
 
 // ============================================================================

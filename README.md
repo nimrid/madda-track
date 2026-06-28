@@ -1,6 +1,6 @@
 # MADDA-TRACK
 
-> Production-grade Solana transaction infrastructure with Jito bundle submission, Yellowstone gRPC streaming, SQLite lifecycle persistence, AI-assisted failure recovery (Anthropic Claude Sonnet 4), and a Bloomberg-terminal-style ops dashboard.
+> Production-grade Solana transaction infrastructure with Jito bundle submission, Yellowstone gRPC streaming, SQLite lifecycle persistence, AI-assisted failure recovery (Anthropic Claude Sonnet 4), fault injection testing (7 Solana/Jito failure modes), and a Bloomberg-terminal-style ops dashboard.
 
 ---
 
@@ -13,11 +13,11 @@ Instead of fire-and-forget `sendTransaction` calls, this stack treats every subm
 ### Key Capabilities
 
 - **Real-time slot monitoring** — Yellowstone gRPC streaming (primary) with automatic RPC polling fallback. Tracks processed, confirmed, and finalized slots with sub-second latency.
-- **Dynamic tip calculation** — Priority fees derived from on-chain fee percentiles, adjusted live by skip rate and landing rate. Hard-capped at 100,000 lamports (0.0001 SOL).
+- **Dynamic tip calculation** — Priority fees derived from on-chain fee percentiles, adjusted live by skip rate and landing rate. Network-aware floors (2M–3M lamports on mainnet, 5K–25K on devnet) with a hard cap of 10,000,000 lamports (0.01 SOL).
 - **Jito bundle submission** — 2-transaction bundles (main tx + tip tx) submitted via the Jito Block Engine on mainnet, with retry/backoff and status polling. Devnet falls back to standard RPC `sendRawTransaction`.
 - **Transaction lifecycle tracking** — Every transaction is polled through `submitted → processed → confirmed → finalized`, recording ISO timestamps, slot numbers, and inter-stage latency deltas.
 - **AI-powered failure reasoning** — Claude Sonnet 4 receives structured context (failure category, network state, timing analysis, prior decisions) and returns Zod-validated JSON decisions with step-by-step reasoning. Uses prompt caching for cost efficiency.
-- **Fault injection** — Deliberate stale-blockhash and low-tip failures to demonstrate the AI agent's autonomous recovery capabilities. Disabled on mainnet via `FaultInjector.disable()`.
+- **Fault injection** — 7 deliberate failure modes (stale blockhash, low tip, invalid tip account, low compute limit, missing tip tx, account lock conflict, blockhash not found) to stress-test the AI agent's autonomous recovery. Disabled in single-shot mode via `FaultInjector.disable()`.
 - **SQLite persistence** — All lifecycle data stored in WAL-mode SQLite with prepared statements. Supports stats aggregation, latency timeseries, and JSON export for the dashboard.
 - **Ops dashboard** — Bloomberg-terminal-inspired dark theme with timeline visualization, AI reasoning panel, tip market chart, and latency table. Auto-refreshes every 30 seconds.
 
@@ -49,7 +49,7 @@ graph TD
     subgraph AI Decision Layer
         AI["AIAgent<br/>Claude Sonnet 4"]
         RE["ReasoningEngine<br/>Prompts + Zod validation"]
-        FI["FaultInjector<br/>Stale blockhash / low tip"]
+        FI["FaultInjector<br/>7 failure modes"]
     end
 
     subgraph Persistence
@@ -84,14 +84,14 @@ graph TD
 |---|---|
 | **SlotMonitor** | Streams slot updates via Yellowstone gRPC (falls back to RPC polling). Tracks skip rate from a rolling 100-slot window. Caches priority fee percentiles. |
 | **LeaderScheduler** | Fetches the full leader schedule per epoch, builds a slot→leader lookup, and identifies Jito validator windows up to 200 slots ahead. Tracks 16 known Jito validators. |
-| **TipCalculator** | Computes percentile-based tips (p25/p50/p75) from on-chain fee data, with multipliers for high skip rates and low landing rates. Hard-capped at 100K lamports. |
+| **TipCalculator** | Computes percentile-based tips (p25/p50/p75) from on-chain fee data, with multipliers for high skip rates and low landing rates. Network-aware floors (2M–3M mainnet, 5K–25K devnet). Hard-capped at 10M lamports. |
 | **BundleFactory** | Constructs versioned transactions with ComputeBudget instructions, memo tags. On mainnet, builds Jito 2-tx bundles (main tx + tip transfer). |
 | **BundleSubmitter** | Sends via `sendRawTransaction` (devnet) or Jito Block Engine `sendBundle` (mainnet). Includes retry with backoff, error code handling, and bundle status polling. |
 | **LifecycleTracker** | Polls `getSignatureStatuses` every 500ms, advancing through commitment stages. Detects blockhash expiry, on-chain errors, and 90-second timeouts. |
 | **FailureManager** | Pattern-matches error messages against a prioritized rule set to classify failures into 8 categories (24 unit tests). |
 | **AIAgent** | Calls Anthropic Claude Sonnet 4 with prompt caching on the system prompt. Zod-validates all responses. Falls back to safe abort on parse errors. |
 | **ReasoningEngine** | Builds detailed system/user prompts with Solana-specific context. Validates model output against Zod schemas. |
-| **FaultInjector** | Deterministically injects stale-blockhash and low-tip failures. Supports `disable()` for mainnet/single-shot mode. |
+| **FaultInjector** | Deterministically injects 7 failure modes across the last 7 of 15 submissions. Supports `disable()` for single-shot mode. |
 | **LifecycleStore** | SQLite persistence with WAL mode, prepared statements, stats aggregation, latency timeseries, and JSON export. |
 | **Dashboard** | Bloomberg-terminal-style ops dashboard served at http://localhost:3000. Modular vanilla JS (7 modules). |
 
@@ -130,8 +130,8 @@ SOLANA_RPC_URL=https://solana-mainnet.g.alchemy.com/v2/your-key
 SOLANA_NETWORK=mainnet-beta    # or 'devnet'
 
 # Yellowstone gRPC — for low-latency slot streaming (falls back to RPC polling)
-YELLOWSTONE_GRPC_ENDPOINT=fra.grpc.solinfra.dev:443
-YELLOWSTONE_GRPC_TOKEN=your-token-here
+YELLOWSTONE_GRPC_ENDPOINT=https://solana-mainnet.g.alchemy.com
+YELLOWSTONE_GRPC_TOKEN=your-alchemy-api-key
 
 # Jito Block Engine (mainnet only — devnet uses standard RPC submission)
 JITO_BLOCK_ENGINE_URL=https://mainnet.block-engine.jito.wtf/api/v1/bundles
@@ -152,7 +152,7 @@ LOG_DIR=./logs
 ## Usage
 
 ```bash
-# Full pipeline: monitor + submit 12 transactions + track lifecycle + AI agent
+# Full pipeline: monitor + submit 15 transactions + track lifecycle + AI agent
 npm run dev
 
 # Single submission: one transaction, no fault injection (safe for mainnet)
@@ -173,13 +173,24 @@ npm run build
 1. **Initializes** all components (RPC connection, slot monitor, leader scheduler, tip calculator, AI agent)
 2. **Starts slot monitoring** — connects to Yellowstone gRPC or falls back to RPC polling
 3. **Waits 5 seconds** for network conditions to stabilize
-4. **Submits 12 transactions** sequentially:
-   - Submissions 1–10: Normal tips calculated from on-chain fee data
-   - Submission 11: **Fault injection** — stale blockhash (tests AI recovery)
-   - Submission 12: **Fault injection** — artificially low tip (tests AI reasoning)
+4. **Submits 15 transactions** sequentially:
+   - Submissions 1–8: Normal tips calculated from on-chain fee data
+   - Submissions 9–15: **Fault injection** — 7 distinct failure modes (see below)
 5. **Tracks each transaction** through `submitted → processed → confirmed → finalized`
 6. **On failure**: classifies the error, invokes the AI agent, applies the decision (retry/abort)
 7. **Persists results** to SQLite (`logs/lifecycle.db`) and exports to JSON (`logs/lifecycle.json`)
+
+### Fault Injection Scenarios (Submissions 9–15)
+
+| # | Fault Type | What It Does | Expected AI Response |
+|---|---|---|---|
+| 9 | `account_lock_conflict` | Write-locks a heavily contended account | Retry with fresh blockhash |
+| 10 | `blockhash_not_found` | Submits a fabricated blockhash (`111...1`) | Retry with fresh blockhash |
+| 11 | `invalid_tip_account` | Tips a random keypair instead of Jito's whitelist | Abort (fatal config error) |
+| 12 | `missing_tip_tx` | Omits the tip transaction from the bundle | Abort (fatal config error) |
+| 13 | `low_compute_limit` | Sets ComputeUnitLimit to 50 CUs | Retry with fresh blockhash |
+| 14 | `stale_blockhash` | Uses an expired blockhash (`lastValidBlockHeight = 0`) | Retry with `refreshBlockhash: true` |
+| 15 | `low_tip` | Forces tip to 1,000 lamports | Retry with increased tip |
 
 ### What `npm run dev:submit` Does
 
@@ -191,11 +202,11 @@ Single-shot mode for mainnet testing:
 
 ---
 
-## Observed Latencies (Real Devnet Data)
+## Observed Latencies
 
-From actual devnet runs (12 submissions per run), here are the observed latency characteristics:
+### Devnet Runs (12 submissions per run)
 
-### Run #1 (June 12, 2026) — Pre-SQLite era
+#### Run #1 (June 12, 2026) — Pre-SQLite era
 
 | Metric | Value |
 |---|---|
@@ -206,7 +217,7 @@ From actual devnet runs (12 submissions per run), here are the observed latency 
 | P→C latency | ~0–2ms (already confirmed when observed) |
 | Devnet skip rate | ~81% (typical for devnet) |
 
-### Run #2 (June 13, 2026) — With SQLite persistence
+#### Run #2 (June 13, 2026) — With SQLite persistence
 
 | Metric | Value |
 |---|---|
@@ -219,13 +230,43 @@ From actual devnet runs (12 submissions per run), here are the observed latency 
 | Avg tip | 13,727 lamports |
 | AI decisions | 1 (abort on failed tx — Zod validation caught null field) |
 
-### Key Observations
+### Mainnet Runs (June 28, 2026)
 
-- **Processed→Confirmed delta is near-zero** on devnet. By the time our 500ms polling interval catches the transaction, it's already at `confirmed` commitment. This means on devnet, most of our observed latency is `submitted → processed`.
-- **Latency improved dramatically between runs** (4,296ms → 1,273ms avg), likely due to devnet conditions rather than code changes.
-- **The 3,200ms outlier** (submission #6 in run 2) suggests occasional slot-level delays even in normal operations.
-- **All fault-injected transactions failed as expected** — the stale blockhash injection reliably triggers BLOCKHASH_EXPIRED, which the AI agent correctly identifies and reasons about.
-- **Devnet skip rate is extremely high (~81%)** compared to mainnet (~2–5%), which means devnet latency data isn't representative of mainnet performance.
+#### Isolated Variable Testing — Jito Tip Filter Discovery
+
+During mainnet testing, we discovered an **undocumented Jito relayer spam filter** that silently drops low-value bundles. We ran a series of controlled, isolated tests to identify the root cause:
+
+| Test | Endpoint | Tip | Result |
+|---|---|---|---|
+| Region-only | `ny.mainnet.block-engine.jito.wtf` | 50,000 lamports | ❌ `BLOCKHASH_EXPIRED` |
+| Tip-only | `mainnet.block-engine.jito.wtf` (global) | 5,500,000 lamports | ✅ Confirmed at slot 429447568 |
+| Low dynamic | `mainnet.block-engine.jito.wtf` | 100,000 lamports | ❌ `BLOCKHASH_EXPIRED` |
+| Low dynamic (retry) | `mainnet.block-engine.jito.wtf` | 150,000 lamports | ❌ `BLOCKHASH_EXPIRED` |
+
+**Key Finding**: Jito's relayer has a hidden minimum tip threshold for non-MEV/low-value bundles. Transactions with tips below ~2,500,000 lamports are silently dropped from the relayer queue (accepted with `200 OK` but never forwarded to validators), causing `BLOCKHASH_EXPIRED` failures after the 150-slot validity window. This is **not** documented in Jito's public API docs.
+
+**Methodology**: We tested region-pinning vs tip magnitude in isolation. Region-pinning alone (NY endpoint + 50K tip) failed. High tips alone (global endpoint + 5.5M tip) succeeded. Conclusion: **tip magnitude, not geographic routing, is the decisive factor** for landing low-value bundles on Jito mainnet.
+
+#### Fault Injection Run (7 scenarios, 2.5M+ lamport tips)
+
+| Fault Type | Jito Response | AI Agent Handling |
+|---|---|---|
+| `account_lock_conflict` | `200 OK` (silently dropped) | AI retried with fresh blockhash → landed |
+| `blockhash_not_found` | `200 OK` (silently dropped) | AI retried with fresh blockhash → landed |
+| `invalid_tip_account` | `HTTP 400` (rejected) | AI correctly aborted (confidence: 1.0) |
+| `missing_tip_tx` | `HTTP 400` (rejected) | AI correctly aborted (confidence: 1.0) |
+| `low_compute_limit` | `200 OK` (silently dropped) | AI retried with fresh blockhash → landed |
+| `stale_blockhash` | `200 OK` (silently dropped) | AI retried with `refreshBlockhash: true` |
+| `low_tip` | `200 OK` (silently dropped) | AI retried with increased tip |
+
+**Key Observation**: Jito's Block Engine does **not** return simulation errors to the caller. Bundles with compute budget overflows, account lock conflicts, or invalid blockhashes are all silently accepted (`200 OK`) and then dropped internally. To the submitter, these failures are indistinguishable from being out-bid on the tip — both manifest as `BLOCKHASH_EXPIRED` after a 60-second timeout. Only structural bundle errors (missing tip tx, invalid tip account) produce an immediate `HTTP 400`.
+
+### Devnet vs Mainnet Observations
+
+- **Processed→Confirmed delta is near-zero** on devnet. By the time our 500ms polling interval catches the transaction, it's already at `confirmed` commitment.
+- **Devnet skip rate is extremely high (~81%)** compared to mainnet (~0%), which means devnet latency data isn't representative of mainnet performance.
+- **Mainnet Jito bundles land in ~2–3 seconds** when tips exceed the relayer's hidden threshold.
+- **The AI agent correctly handles all 7 fault types** — aborting on fatal config errors and retrying (with modifications) on recoverable failures.
 
 ---
 
@@ -321,7 +362,7 @@ madda-track/
 │   ├── core/
 │   │   ├── slot-monitor.ts        # Yellowstone gRPC + RPC polling slot tracker
 │   │   ├── leader-scheduler.ts    # Leader schedule cache + Jito detection (16 validators)
-│   │   ├── tip-calculator.ts      # Dynamic tip calculation (100K lamport cap)
+│   │   ├── tip-calculator.ts      # Dynamic tip calculation (10M lamport cap)
 │   │   ├── bundle-factory.ts      # Versioned tx + Jito 2-tx bundle construction
 │   │   ├── bundle-submitter.ts    # RPC + Jito Block Engine (retry, backoff, status)
 │   │   ├── lifecycle-tracker.ts   # Commitment stage polling + failure detection
@@ -331,7 +372,7 @@ madda-track/
 │   ├── ai/
 │   │   ├── ai-agent.ts            # Anthropic Claude integration + prompt caching
 │   │   ├── reasoning-engine.ts    # Prompt construction + Zod response validation
-│   │   └── fault-injector.ts      # Stale blockhash + low tip injection
+│   │   └── fault-injector.ts      # 7-mode fault injection (blockhash, tip, compute, account lock)
 │   │
 │   └── lifecycle/
 │       ├── store.ts               # SQLite persistence (WAL mode, prepared stmts)

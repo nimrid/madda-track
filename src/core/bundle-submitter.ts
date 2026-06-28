@@ -159,8 +159,8 @@ export class BundleSubmitter {
       return { bundleId: submission.bundleId, slot: result.slot };
     }
 
-    // Encode all transactions as base-58
-    const encodedTxs = transactions.map((tx) => bs58.encode(tx.serialize()));
+    // Encode all transactions as base64
+    const encodedTxs = transactions.map((tx) => Buffer.from(tx.serialize()).toString('base64'));
 
     logger.info('Submitting Jito bundle', {
       bundleId: submission.bundleId,
@@ -173,13 +173,28 @@ export class BundleSubmitter {
     const maxRetries = 2;
     let lastError: Error | null = null;
 
+    // Rate limiting state
+    if (!(this as any)._lastJitoSubmitTime) {
+      (this as any)._lastJitoSubmitTime = 0;
+    }
+
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
       try {
+        // Enforce 1 request per second per region
+        const now = Date.now();
+        const elapsedSinceLastSubmit = now - (this as any)._lastJitoSubmitTime;
+        if (elapsedSinceLastSubmit < 1500) {
+          const waitTime = 1500 - elapsedSinceLastSubmit;
+          logger.info(`Throttling Jito request for ${waitTime}ms to respect 1 req/sec limit`);
+          await new Promise(r => setTimeout(r, waitTime));
+        }
+        (this as any)._lastJitoSubmitTime = Date.now();
+
         const payload = {
           jsonrpc: '2.0',
           id: Date.now(),
           method: 'sendBundle',
-          params: [encodedTxs],
+          params: [encodedTxs, { encoding: 'base64' }],
         };
 
         const submittedAt = Date.now();
