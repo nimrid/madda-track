@@ -261,6 +261,23 @@ During mainnet testing, we discovered an **undocumented Jito relayer spam filter
 
 **Key Observation**: Jito's Block Engine does **not** return simulation errors to the caller. Bundles with compute budget overflows, account lock conflicts, or invalid blockhashes are all silently accepted (`200 OK`) and then dropped internally. To the submitter, these failures are indistinguishable from being out-bid on the tip — both manifest as `BLOCKHASH_EXPIRED` after a 60-second timeout. Only structural bundle errors (missing tip tx, invalid tip account) produce an immediate `HTTP 400`.
 
+#### Recent Mainnet Submissions (Hashes & Bundles)
+
+Below is a subset of the transaction hashes and Jito bundle IDs from the recent mainnet tests, showcasing the 3.5M+ tip floor dynamics. A complete log is available in [recent_runs.md](file:///Users/hng/Documents/antigravity/madda-track/recent_runs.md).
+
+**Normal Submissions**
+| Status | Tip (lamports) | Jito Bundle | Solscan Transaction |
+|---|---|---|---|
+| ✅ Landed | 5,500,000 | [jito-750294...](https://explorer.jito.wtf/bundle/jito-1782632750294-1) | [5DzfUwXp...](https://solscan.io/tx/5DzfUwXpFweqYijyw6TvQW8SzJdmAxspPTcTpybn9YxDeQBNoV7EhzVzu9miyRBDTxmCuxs6BybyjuSX5Y2PYnKG) |
+| ✅ Landed | 3,750,000 | [jito-226363...](https://explorer.jito.wtf/bundle/jito-1782653226363-1) | [4jXbwQ4q...](https://solscan.io/tx/4jXbwQ4qNLd1LgXAk9gLbn9c7CRoHsQfxUjgebuZ5ZxafMAH7Ettww9PpZ2FH1mEconZwq7iBdZ9qc3gGHKMvXGY) |
+| ❌ Failed | 75,000 | [jito-617793...](https://explorer.jito.wtf/bundle/jito-1782653617793-7) | [hdiM2qNT...](https://solscan.io/tx/hdiM2qNTkhZJT2cSXW4bq7XzQN57Qr6oco6xrkwspfzBrV3Knv6VDpiUqDkpjEdJ12zq5idBDUcP6ne6ZHjyzAM) |
+
+**Fault Injected Submissions**
+| Status | Tip (lamports) | Jito Bundle | Solscan Transaction |
+|---|---|---|---|
+| ❌ Aborted | 2,500,000 | [jito-278048...](https://explorer.jito.wtf/bundle/jito-1782653278048-3) | N/A |
+| ❌ Aborted | 50,000 | [jito-325271...](https://explorer.jito.wtf/bundle/jito-1782590325271-8) | N/A |
+
 ### Devnet vs Mainnet Observations
 
 - **Processed→Confirmed delta is near-zero** on devnet. By the time our 500ms polling interval catches the transaction, it's already at `confirmed` commitment.
