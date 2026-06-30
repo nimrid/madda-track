@@ -268,15 +268,16 @@ Below is a subset of the transaction hashes and Jito bundle IDs from the recent 
 **Normal Submissions**
 | Status | Tip (lamports) | Jito Bundle | Solscan Transaction |
 |---|---|---|---|
-| ✅ Landed | 5,500,000 | [jito-750294...](https://explorer.jito.wtf/bundle/jito-1782632750294-1) | [5DzfUwXp...](https://solscan.io/tx/5DzfUwXpFweqYijyw6TvQW8SzJdmAxspPTcTpybn9YxDeQBNoV7EhzVzu9miyRBDTxmCuxs6BybyjuSX5Y2PYnKG) |
-| ✅ Landed | 3,750,000 | [jito-226363...](https://explorer.jito.wtf/bundle/jito-1782653226363-1) | [4jXbwQ4q...](https://solscan.io/tx/4jXbwQ4qNLd1LgXAk9gLbn9c7CRoHsQfxUjgebuZ5ZxafMAH7Ettww9PpZ2FH1mEconZwq7iBdZ9qc3gGHKMvXGY) |
-| ❌ Failed | 75,000 | [jito-617793...](https://explorer.jito.wtf/bundle/jito-1782653617793-7) | [hdiM2qNT...](https://solscan.io/tx/hdiM2qNTkhZJT2cSXW4bq7XzQN57Qr6oco6xrkwspfzBrV3Knv6VDpiUqDkpjEdJ12zq5idBDUcP6ne6ZHjyzAM) |
+| ✅ Landed | 3,750,000 | [95518b37...](https://explorer.jito.wtf/bundle/95518b378a8ac05a9d95623553280e76fd74556a776c392760a3c16c11a5a095) | [4jXbwQ4q...](https://solscan.io/tx/4jXbwQ4qNLd1LgXAk9gLbn9c7CRoHsQfxUjgebuZ5ZxafMAH7Ettww9PpZ2FH1mEconZwq7iBdZ9qc3gGHKMvXGY) |
+| ✅ Landed | 3,750,000 | [5a43a36d...](https://explorer.jito.wtf/bundle/5a43a36dba6b45104414594562b343dda2bbf16cc278275ee59f2a60caf68d70) | [XQzn3v8T...](https://solscan.io/tx/XQzn3v8Tbsa4DLrxynidfr3yQnvj5QuHD6dKqQVvkR6M2KsB5JSvAagNg7A43pZPrrPM6A1DVGbMtBzjeDRyw7U) |
+| ✅ Landed | 3,750,000 | [1c91cd79...](https://explorer.jito.wtf/bundle/1c91cd79a78c15a5a82240e3a06ca8b005ff4430449f99e83a334864d622c76d) | [5MCLHuVV...](https://solscan.io/tx/5MCLHuVVpptXDih3dWNqtStL8TZLtdBDxxHmiweD7gwjx6ZQVk4hpYWecTpfcha8wRj5abSSBWR6ydyPwauPE5B8) |
 
 **Fault Injected Submissions**
-| Status | Tip (lamports) | Jito Bundle | Solscan Transaction |
-|---|---|---|---|
-| ❌ Aborted | 2,500,000 | [jito-278048...](https://explorer.jito.wtf/bundle/jito-1782653278048-3) | N/A |
-| ❌ Aborted | 50,000 | [jito-325271...](https://explorer.jito.wtf/bundle/jito-1782590325271-8) | N/A |
+| Status | Injected Fault | Tip (lamports) | Jito Bundle | Solscan Transaction |
+|---|---|---|---|---|
+| ❌ Aborted | `account_lock_conflict` | 2,500,000 | [N/A (Failed locally)] | N/A |
+| ❌ Aborted | `blockhash_not_found` | 2,500,000 | [N/A (Failed locally)] | N/A |
+| ❌ Aborted | `invalid_tip_account` | 50,000 | [N/A (Failed locally)] | N/A |
 
 ### Devnet vs Mainnet Observations
 
