@@ -263,7 +263,7 @@ During mainnet testing, we discovered an **undocumented Jito relayer spam filter
 
 #### Recent Mainnet Submissions (Hashes & Bundles)
 
-Below is a subset of the transaction hashes and Jito bundle IDs from the recent mainnet tests, showcasing the 3.5M+ tip floor dynamics. A complete log is available in [recent_runs.md](file:///Users/hng/Documents/antigravity/madda-track/recent_runs.md).
+Below is a subset of the transaction hashes and Jito bundle IDs from the recent mainnet tests, showcasing the 3.5M+ tip floor dynamics. A complete log is available in [recent_runs.md](./recent_runs.md).
 
 **Normal Submissions**
 | Status | Tip (lamports) | Jito Bundle | Solscan Transaction |
